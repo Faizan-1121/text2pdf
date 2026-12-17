@@ -1,0 +1,311 @@
+<!DOCTYPE html> <!-- declares an HTML5 page -->
+<html lang="en"> <!-- root element -->
+<head> <!-- page settings -->
+<meta charset="utf-8"> <!-- UTF-8 text support -->
+<meta name="viewport" content="width=device-width, initial-scale=1"> <!-- responsive width -->
+<title>Text2PDF Web v2</title> <!-- browser tab title -->
+<style> <!-- app window styling -->
+body { font-family: 'Comic Sans MS', 'Comic Neue', cursive; margin: 0; background: #F6EDE0; color: #222; } /* page look */
+.box { max-width: 760px; margin: 20px auto; padding: 0 12px; } /* centred column */
+h2 { color: #4E2A0C; } /* title colour */
+button { width: 100%; padding: 12px; margin: 8px 0; font-size: 14pt; font-family: inherit; cursor: pointer; } /* button look */
+#b { background: #4E2A0C; color: #fff; border: 0; } /* build button colour */
+textarea { width: 100%; height: 260px; font-family: Consolas, monospace; font-size: 11pt; box-sizing: border-box; } /* command box */
+#s { margin-top: 10px; word-break: break-word; } /* status line */
+</style> <!-- end of styling -->
+</head> <!-- end of head -->
+<body> <!-- visible page -->
+<div class="box"> <!-- centred container -->
+<h2>Text2PDF Web v2</h2> <!-- app heading -->
+<input type="file" id="f" accept=".txt,.md,.html,.htm,.csv,.tsv" hidden> <!-- hidden real file input -->
+<button id="u">1. Upload text file</button> <!-- upload button -->
+<div id="n">No file selected</div> <!-- selected file name -->
+<p>2. Paste command here:</p> <!-- command label -->
+<textarea id="c" placeholder='{"mode": "md", "title": "My Notes"}'></textarea> <!-- command box -->
+<button id="b">3. Build PDF</button> <!-- build button -->
+<div id="s">Ready</div> <!-- status message -->
+</div> <!-- end of container -->
+<script> <!-- app logic -->
+const DEF = { // default command values
+  mode: 'table', // table, md, text or html
+  font: 'Comic Sans MS', // body font
+  size: 13, // body size in pt
+  css: '', // replaces the default look
+  extra_css: '', // appended after the look
+  page_size: 'A4', // A4, A3, Letter and so on
+  orientation: 'portrait', // portrait or landscape
+  margin: '16mm 14mm 18mm 14mm', // top right bottom left
+  title: '', // title page heading
+  subtitle: '', // title page subheading
+  date: '', // title page date, or auto
+  toc: false, // contents page from headings
+  toc_title: 'Contents', // contents heading
+  header_text: '', // text at the page top
+  footer_text: '', // text at the page bottom left
+  page_numbers: false, // Page x of y at the bottom right
+  headers: ['S.No', 'Question', 'Priority'], // table column titles
+  widths: [], // optional column widths, e.g. ["8%","72%","20%"]
+  num_col: 0, // number column index, null for none
+  label_col: -1, // coloured column index, -1 for last, null for none
+  sort: false, // sort rows inside each section
+  sort_col: null, // sort column index, null uses the label column
+  rank: { High: 0, Medium: 1, Low: 2 }, // sort order of labels
+  colors: { High: '#FF0000', Medium: '#0066FF', Low: '#00C800' }, // label colours
+  page_break: true, // new page for each main heading
+  name: '' // PDF name suggestion
+}; // end of defaults
+const LOOK = [ // default look as lines
+  '* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }', // keep background colours
+  "body { font-family: '{font}', 'Comic Neue', cursive; font-size: {size}pt; color: #222; }", // body text
+  'h1 { font-size: 17pt; color: #4E2A0C; background: #F6EDE0; padding: 6px 10px; margin: 0 0 10px 0; page-break-after: avoid; }', // main heading
+  'h2 { font-size: 15pt; color: #4E2A0C; background: #F6EDE0; padding: 4px 10px; page-break-after: avoid; }', // subheading
+  'h3 { font-size: 13pt; color: #4E2A0C; page-break-after: avoid; }', // minor heading
+  'h1.pb { page-break-before: always; }', // section starts on a new page
+  'p, li { line-height: 1.4; }', // readable spacing
+  'table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }', // table layout
+  'th { background: #F6EDE0; color: #4E2A0C; text-align: left; border: 1px solid #C9B49A; padding: 5px 8px; }', // table header
+  'td { border: 1px solid #C9B49A; padding: 5px 8px; vertical-align: top; }', // table cell
+  'tr { page-break-inside: avoid; }', // keep rows whole
+  'table:not(.fw) td.n { width: 8%; }', // default number width
+  'table:not(.fw) td.l { width: 14%; }', // default label width
+  'td.n { text-align: center; }', // centre numbers
+  'td.l { font-weight: bold; text-align: center; }', // bold labels
+  'code { font-family: Consolas, monospace; background: #F0E6D8; padding: 0 3px; }', // inline code
+  'pre { background: #FFFFFF; border: 1px solid #999; padding: 8px; font-family: Consolas, monospace; font-size: 11pt; white-space: pre-wrap; page-break-inside: avoid; }', // code box
+  '.kw { color: #7F0055; font-weight: bold; }', // Eclipse keyword colour
+  '.st { color: #2A00FF; }', // Eclipse string colour
+  '.cm { color: #3F7F5F; font-style: italic; }', // Eclipse comment colour
+  '.tp { padding-top: 70mm; text-align: center; page-break-after: always; }', // title page
+  '.tt { font-size: 30pt; font-weight: bold; color: #4E2A0C; }', // title text
+  '.ts { font-size: 16pt; margin-top: 12px; }', // subtitle text
+  '.td { font-size: 12pt; margin-top: 24px; color: #555; }', // date text
+  '.toc { page-break-after: always; }', // contents page
+  '.tch { font-size: 17pt; font-weight: bold; color: #4E2A0C; background: #F6EDE0; padding: 6px 10px; margin-bottom: 10px; }', // contents heading
+  '.toc a { color: #222; text-decoration: none; }', // plain contents links
+  '.toc div.t1 { margin: 6px 0; font-weight: bold; }', // level 1 entries
+  '.toc div.t2 { margin: 3px 0 3px 8mm; }', // level 2 entries
+  '.txt { white-space: pre-wrap; }' // plain text mode
+].join('\n'); // join into one string
+const KW = { // keywords per language
+  java: 'abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long new null package private protected public return short static super switch this throw throws true false try void while var', // Java
+  python: 'and as assert break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield', // Python
+  js: 'async await break case catch class const continue default do else export extends false finally for function if import in let new null return super switch this throw true try typeof var void while yield', // JavaScript
+  sql: 'SELECT FROM WHERE GROUP BY ORDER HAVING JOIN INNER LEFT RIGHT OUTER ON INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE ALTER DROP AND OR NOT NULL AS DISTINCT LIMIT UNION' // SQL
+}; // end of keywords
+const CST = /\/\/.*|\/\*[\s\S]*?\*\//; // C-style comments
+const COM = { java: CST, js: CST, python: /#.*/, sql: /--.*/ }; // comment pattern per language
+const STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/; // string pattern
+const ALIAS = { javascript: 'js', ts: 'js', typescript: 'js', py: 'python', sh: 'python', bash: 'python', shell: 'python', mysql: 'sql', postgres: 'sql' }; // language aliases
+let S = { heads: [], h1: 0, pb: true }; // build state shared by the parsers
+function esc(t) { // escapes HTML characters
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); // safe text
+}
+function cssStr(t) { // escapes text for a CSS string
+  return String(t).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' '); // safe CSS text
+}
+function idx(v, n) { // resolves a column index
+  if (v === null || v === undefined) return -1; // no column
+  return v < 0 ? n + v : v; // negative counts from the end
+}
+function inl(s) { // inline markdown to HTML
+  return s.split('`').map(function (p, i) { // split on backticks
+    if (i % 2) return '<code>' + esc(p) + '</code>'; // odd parts are code
+    return esc(p).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\[(.+?)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>'); // bold, italic, links
+  }).join(''); // join the parts
+}
+function hl(code, lang) { // colours code like the Eclipse editor
+  const L = ALIAS[lang] || lang; // normalise the language name
+  if (!KW[L]) return esc(code); // unknown language stays plain
+  const kw = {}; // keyword lookup table
+  KW[L].split(' ').forEach(function (w) { kw[w] = 1; }); // fill the table
+  const re = new RegExp('(' + COM[L].source + ')|(' + STR.source + ')|(\\b[A-Za-z_]\\w*\\b)', 'g'); // comment, string, word
+  let out = ''; // result html
+  let last = 0; // end of the previous match
+  let m; // current match
+  while ((m = re.exec(code)) !== null) { // every token
+    out += esc(code.slice(last, m.index)); // text before the token
+    if (m[1]) out += '<span class="cm">' + esc(m[1]) + '</span>'; // comment
+    else if (m[2]) out += '<span class="st">' + esc(m[2]) + '</span>'; // string
+    else if (kw[L === 'sql' ? m[3].toUpperCase() : m[3]]) out += '<span class="kw">' + esc(m[3]) + '</span>'; // keyword
+    else out += esc(m[3]); // ordinary word
+    last = re.lastIndex; // move forward
+  }
+  return out + esc(code.slice(last)); // add the remaining text
+}
+function hd(lv, plain, html) { // builds a heading and records it
+  const id = 'h' + S.heads.length; // unique id
+  S.heads.push({ lv: lv, t: plain, id: id }); // remember it for contents
+  const pb = (lv === 1 && S.h1 > 0 && S.pb) ? ' class="pb"' : ''; // page break rule
+  if (lv === 1) S.h1++; // count main headings
+  return '<h' + lv + pb + ' id="' + id + '">' + html + '</h' + lv + '>'; // heading html
+}
+function parseTable(lines, cfg) { // tab table to HTML
+  const secs = []; // list of [title, rows]
+  lines.forEach(function (line) { // every line
+    const cols = line.split('\t').map(function (c) { return c.trim(); }); // split and trim columns
+    if (!line.trim() || cols[0] === cfg.headers[0]) return; // skip blanks and header rows
+    if (cols.slice(1).every(function (c) { return !c; })) { // only the first column is filled
+      secs.push([cols[0], []]); // new section
+    } else { // data row
+      if (!secs.length) secs.push(['', []]); // untitled section
+      secs[secs.length - 1][1].push(cols); // store row
+    }
+  });
+  const out = []; // html pieces
+  secs.forEach(function (sec) { // every section
+    const rows = sec[1]; // section rows
+    if (cfg.sort) { // sorting requested
+      rows.sort(function (a, b) { // stable sort
+        const sa = idx(cfg.sort_col === null ? cfg.label_col : cfg.sort_col, a.length); // sort column of a
+        const sb = idx(cfg.sort_col === null ? cfg.label_col : cfg.sort_col, b.length); // sort column of b
+        const ra = cfg.rank[a[sa]]; // rank of a
+        const rb = cfg.rank[b[sb]]; // rank of b
+        return (ra === undefined ? 99 : ra) - (rb === undefined ? 99 : rb); // compare ranks
+      });
+    }
+    if (sec[0]) out.push(hd(1, sec[0], esc(sec[0]))); // section heading
+    const fw = cfg.widths.length ? ' class="fw"' : ''; // fixed widths flag
+    const cg = cfg.widths.length ? '<colgroup>' + cfg.widths.map(function (w) { return '<col style="width:' + esc(w) + '">'; }).join('') + '</colgroup>' : ''; // column widths
+    out.push('<table' + fw + '>' + cg + '<thead><tr>' + cfg.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>'); // table header
+    rows.forEach(function (r, k) { // every row
+      const nI = idx(cfg.num_col, r.length); // number column
+      const lI = idx(cfg.label_col, r.length); // label column
+      if (cfg.sort && nI >= 0) r[nI] = String(k + 1); // renumber after sorting
+      let tds = ''; // row cells
+      r.forEach(function (c, j) { // every cell
+        if (j === lI) tds += '<td class="l" style="color:' + (cfg.colors[c] || '#222') + '">' + esc(c) + '</td>'; // coloured label
+        else tds += '<td' + (j === nI ? ' class="n"' : '') + '>' + esc(c) + '</td>'; // normal cell
+      });
+      out.push('<tr>' + tds + '</tr>'); // add row
+    });
+    out.push('</tbody></table>'); // close table
+  });
+  return out.join('\n'); // body html
+}
+function parseMd(lines, cfg) { // markdown-style text to HTML
+  const out = []; // html pieces
+  let buf = []; // code buffer
+  let lang = ''; // code language
+  let code = false; // inside code flag
+  let list = ''; // open list type: ul, ol or empty
+  let tbl = []; // collected pipe-table lines
+  function endList() { // closes an open list
+    if (list) { out.push('</' + list + '>'); list = ''; } // close and reset
+  }
+  function endTbl() { // flushes a pipe table
+    if (!tbl.length) return; // nothing collected
+    const cells = tbl.map(function (r) { return r.replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); }); }); // split cells
+    const body = cells.filter(function (r, i) { return !(i === 1 && r.every(function (c) { return /^:?-+:?$/.test(c); })); }); // drop the separator row
+    out.push('<table><thead><tr>' + body[0].map(function (c) { return '<th>' + inl(c) + '</th>'; }).join('') + '</tr></thead><tbody>' + body.slice(1).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + inl(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>'); // emit table
+    tbl = []; // reset
+  }
+  lines.forEach(function (line) { // every line
+    const s = line.trim(); // trimmed line
+    if (s.indexOf('```') === 0) { // code fence
+      if (code) { // closing fence
+        out.push('<pre>' + hl(buf.join('\n'), lang) + '</pre>'); // emit coloured code box
+        buf = []; // reset buffer
+        code = false; // leave code
+      } else { // opening fence
+        endList(); // close any list
+        endTbl(); // flush any table
+        lang = s.slice(3).trim().toLowerCase(); // read the language
+        code = true; // enter code
+      }
+      return; // next line
+    }
+    if (code) { buf.push(line); return; } // keep raw code line
+    if (s.charAt(0) === '|') { endList(); tbl.push(s); return; } // collect table line
+    endTbl(); // a table has ended
+    const ul = /^[-*] /.test(s); // bullet check
+    const ol = /^\d+[.)] /.test(s); // number check
+    if (list && !((list === 'ul' && ul) || (list === 'ol' && ol))) endList(); // list ended
+    if (/^#{1,3} /.test(s)) { // heading
+      const lv = s.indexOf(' '); // heading level
+      const t = s.slice(lv + 1); // heading text
+      out.push(hd(lv, t, inl(t))); // add heading
+    } else if (/^(-{3,}|\*{3,})$/.test(s)) { // rule line
+      out.push('<hr>'); // horizontal rule
+    } else if (ul || ol) { // list item
+      if (!list) { list = ul ? 'ul' : 'ol'; out.push('<' + list + '>'); } // open list
+      out.push('<li>' + inl(s.replace(/^([-*]|\d+[.)]) /, '')) + '</li>'); // list item
+    } else if (s) { // plain text
+      out.push('<p>' + inl(s) + '</p>'); // paragraph
+    }
+  });
+  endList(); // close any list
+  endTbl(); // flush any table
+  if (code) out.push('<pre>' + hl(buf.join('\n'), lang) + '</pre>'); // unclosed code fence
+  return out.join('\n'); // body html
+}
+function titlePage(cfg) { // builds the title page
+  if (!cfg.title) return ''; // no title page requested
+  const d = cfg.date === 'auto' ? new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : cfg.date; // date text
+  return '<div class="tp"><div class="tt">' + esc(cfg.title) + '</div>' + (cfg.subtitle ? '<div class="ts">' + esc(cfg.subtitle) + '</div>' : '') + (d ? '<div class="td">' + esc(d) + '</div>' : '') + '</div>'; // title page html
+}
+function toc(cfg) { // builds the contents page
+  const items = S.heads.filter(function (h) { return h.lv <= 2; }); // main and sub headings
+  if (!items.length) return ''; // nothing to list
+  return '<div class="toc"><div class="tch">' + esc(cfg.toc_title) + '</div>' + items.map(function (h) { return '<div class="t' + h.lv + '"><a href="#' + h.id + '">' + esc(h.t) + '</a></div>'; }).join('') + '</div>'; // contents html
+}
+function buildCss(cfg) { // page rules plus look
+  let page = '@page { size: ' + cfg.page_size + ' ' + cfg.orientation + '; margin: ' + cfg.margin + ';'; // paper settings
+  const f = "font-family: '" + cfg.font + "', 'Comic Neue', cursive; font-size: 9pt; color: #555;"; // header and footer font
+  if (cfg.header_text) page += ' @top-center { content: "' + cssStr(cfg.header_text) + '"; ' + f + ' }'; // header text
+  if (cfg.footer_text) page += ' @bottom-left { content: "' + cssStr(cfg.footer_text) + '"; ' + f + ' }'; // footer text
+  if (cfg.page_numbers) page += ' @bottom-right { content: "Page " counter(page) " of " counter(pages); ' + f + ' }'; // page numbers
+  page += ' }'; // close the page rule
+  const look = (cfg.css || LOOK).split('{font}').join(cfg.font).split('{size}').join(String(cfg.size)); // look with font and size
+  return [page, look, cfg.extra_css].join('\n'); // final css
+}
+function setStatus(t) { document.getElementById('s').textContent = t; } // shows a status message
+document.getElementById('u').onclick = function () { document.getElementById('f').click(); }; // upload button opens the picker
+document.getElementById('f').onchange = function (e) { // file chosen
+  const fl = e.target.files[0]; // chosen file
+  document.getElementById('n').textContent = fl ? fl.name : 'No file selected'; // show its name
+};
+document.getElementById('b').onclick = async function () { // build button
+  try { // catch all errors
+    const fl = document.getElementById('f').files[0]; // chosen file
+    if (!fl) { setStatus('Upload a text file first.'); return; } // no file
+    const raw = document.getElementById('c').value.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''); // command text without fences
+    const usr = raw ? JSON.parse(raw) : {}; // parse the command
+    const bad = Object.keys(usr).filter(function (k) { return !(k in DEF); }); // unknown keys
+    const cfg = Object.assign({}, DEF, usr); // merge command with defaults
+    const text = await fl.text(); // file content
+    const lines = text.split(/\r?\n/); // file lines
+    S = { heads: [], h1: 0, pb: cfg.page_break }; // reset build state
+    let body = ''; // page body
+    let headx = ''; // extra head content
+    if (cfg.mode === 'md') body = parseMd(lines, cfg); // markdown mode
+    else if (cfg.mode === 'table') body = parseTable(lines, cfg); // table mode
+    else if (cfg.mode === 'text') body = '<div class="txt">' + esc(text) + '</div>'; // plain text mode
+    else if (cfg.mode === 'html') { // raw html mode
+      const m = text.match(/<body[^>]*>([\s\S]*)<\/body>/i); // find the body tag
+      body = m ? m[1] : text; // use the body or the whole file
+      headx = (text.match(/<style[\s\S]*?<\/style>/gi) || []).join(''); // keep its style tags
+    } else throw new Error('Unknown mode: ' + cfg.mode); // bad mode
+    const front = titlePage(cfg) + (cfg.toc ? toc(cfg) : ''); // title page and contents
+    const name = cfg.name || fl.name.replace(/\.[^.]+$/, ''); // PDF name suggestion
+    const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(name) + '</title><style>' + buildCss(cfg) + '</style>' + headx + '</head><body>' + front + body + '</body></html>'; // full html
+    const fr = document.createElement('iframe'); // hidden print frame
+    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'; // keep it invisible
+    const oldTitle = document.title; // remember page title
+    fr.onload = async function () { // frame is ready
+      try { await fr.contentDocument.fonts.ready; } catch (x) {} // wait for fonts
+      document.title = name; // filename suggestion
+      fr.contentWindow.focus(); // focus the frame
+      fr.contentWindow.print(); // open the print dialog
+      document.title = oldTitle; // restore page title
+      setTimeout(function () { fr.remove(); }, 1000); // remove the frame
+      setStatus('Print dialog opened. Choose Save as PDF, and turn off Headers and footers.' + (bad.length ? ' Unknown keys ignored: ' + bad.join(', ') : '')); // guide the user
+    };
+    fr.srcdoc = doc; // load the document
+    document.body.appendChild(fr); // add the frame to the page
+  } catch (err) { // error happened
+    setStatus('Error: ' + err.message); // show the error
+  }
+};
+</script> <!-- end of app logic -->
+</body> <!-- end of page -->
+</html> <!-- end of document -->
